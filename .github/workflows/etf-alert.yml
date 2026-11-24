@@ -1,0 +1,37 @@
+name: ETF Premium Alert
+
+on:
+  schedule:
+    - cron: "*/5 0-5 * * 1-5"   # Every 5 min, 00:00-05:59 UTC (08:00-13:59 Taipei), Mon-Fri
+  workflow_dispatch:           # Manual trigger
+
+jobs:
+  alert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install uv
+        run: curl -LsSf https://astral.sh/uv/install.sh | sh
+        env:
+          UV_INSTALL_DIR: /home/runner/.local/bin
+
+      - name: Cache uv
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+
+      - name: Install dependencies
+        run: ~/.local/bin/uv sync --frozen
+
+      - name: Run alert bot
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: ~/.local/bin/uv run python -m etf_alert
