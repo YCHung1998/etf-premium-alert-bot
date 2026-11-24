@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "etf-premium-alert-bot"
+version = "1.0.0"
+description = "TWSE ETF premium/discount alerts to Discord"
+requires-python = ">=3.10"
+dependencies = ["requests>=2.31,<3", "PyYAML>=6.0,<7", "python-dotenv>=1.0,<2"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

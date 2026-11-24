@@ -1,0 +1,4 @@
+# all: TWSE 回傳的所有 ETF；custom: 僅監控 symbols
+mode: all
+symbols:
+  - "009828"
