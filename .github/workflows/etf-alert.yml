@@ -4,11 +4,14 @@ on:
   schedule:
     - cron: "*/5 0-5 * * 1-5"   # Every 5 min, 00:00-05:59 UTC (08:00-13:59 Taipei), Mon-Fri
   workflow_dispatch:           # Manual trigger
+  push:
+    branches: [main, master]   # Run on push to main/master
 
 jobs:
   alert:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    if: github.event_name != 'push'  # Skip on push (handled by test job)
     steps:
       - uses: actions/checkout@v4
 
@@ -35,3 +38,44 @@ jobs:
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: ~/.local/bin/uv run python -m etf_alert
+
+  push-test:
+    name: Push Test (Dry Run)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event_name == 'push'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install uv
+        run: curl -LsSf https://astral.sh/uv/install.sh | sh
+        env:
+          UV_INSTALL_DIR: /home/runner/.local/bin
+
+      - name: Cache uv
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+
+      - name: Install dependencies
+        run: ~/.local/bin/uv sync --frozen
+
+      - name: Run dry-run test
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          ~/.local/bin/uv run python -m etf_alert --dry-run
+          echo "=== 更新測試用 ===" | ~/.local/bin/uv run python -c "
+import os, json, urllib.request
+webhook = os.getenv('DISCORD_WEBHOOK_URL')
+data = json.dumps({'content': '🔄 **更新測試用** - GitHub Actions push 觸發測試通過 ✅'}).encode()
+req = urllib.request.Request(webhook, data=data, headers={'Content-Type': 'application/json'})
+urllib.request.urlopen(req)
+print('Test message sent to Discord')
+"
