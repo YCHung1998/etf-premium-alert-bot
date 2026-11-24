@@ -7,8 +7,18 @@ name = "etf-premium-alert-bot"
 version = "1.0.0"
 description = "TWSE ETF premium/discount alerts to Discord"
 requires-python = ">=3.13"
-dependencies = ["requests>=2.31,<3", "PyYAML>=6.0,<7", "python-dotenv>=1.0,<2"]
+dependencies = [
+    "requests>=2.31,<3",
+    "PyYAML>=6.0,<7",
+    "python-dotenv>=1.0,<2",
+    "rich>=15.0.0",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

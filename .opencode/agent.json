@@ -1,0 +1,15 @@
+{
+  "name": "etf-premium-alert-bot",
+  "description": "TWSE ETF premium/discount alerts to Discord",
+  "version": "1.0.0",
+  "commands": {
+    "run": "uv run python -m etf_alert",
+    "run-dry": "uv run python -m etf_alert --dry-run",
+    "test": "uv run pytest",
+    "lint": "uv run ruff check .",
+    "format": "uv run ruff format ."
+  },
+  "env": {
+    "DISCORD_WEBHOOK_URL": ""
+  }
+}

@@ -52,9 +52,9 @@ def run(dry_run=False, settings_path="config/settings.yaml", watchlist_path="con
         if not should_send:
             continue
 
-        message = build_message(record, direction, threshold)
+        message = build_message(record, direction, threshold, is_test=dry_run or settings.dry_run)
         if dry_run or settings.dry_run:
-            logging.info("[DRY RUN] %s", message.replace("\n", " | "))
+            logging.info("[DRY RUN] %s", message["embeds"][0]["title"])
             continue
 
         send_discord(webhook_url(), message)
@@ -70,6 +70,7 @@ def run(dry_run=False, settings_path="config/settings.yaml", watchlist_path="con
 def main():
     parser = argparse.ArgumentParser(description="TWSE ETF premium/discount alert bot")
     parser.add_argument("--dry-run", action="store_true", help="不送 Discord，只列出符合事件")
+    parser.add_argument("--config", default="config/settings.yaml", help="設定檔路徑 (預設: config/settings.yaml)")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
     logging.basicConfig(
@@ -77,7 +78,7 @@ def main():
         format="%(asctime)s %(levelname)s %(message)s"
     )
     try:
-        return run(dry_run=args.dry_run)
+        return run(dry_run=args.dry_run, settings_path=args.config)
     except Exception:
         logging.exception("Monitor failed")
         return 1
