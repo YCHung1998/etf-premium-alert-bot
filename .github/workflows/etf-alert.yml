@@ -75,15 +75,4 @@ jobs:
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
-          cat > /tmp/send_test.py << 'PYEOF'
-import os, json, urllib.request
-webhook = os.getenv('DISCORD_WEBHOOK_URL')
-if not webhook:
-    print("DISCORD_WEBHOOK_URL not set")
-    exit(1)
-data = json.dumps({'content': '🔄 **更新測試用** - GitHub Actions push 觸發測試通過 ✅'}).encode()
-req = urllib.request.Request(webhook, data=data, headers={'Content-Type': 'application/json'})
-urllib.request.urlopen(req)
-print('Test message sent to Discord')
-PYEOF
-          python3 /tmp/send_test.py
+          python3 -c "import os, json, urllib.request; webhook=os.getenv('DISCORD_WEBHOOK_URL'); assert webhook, 'DISCORD_WEBHOOK_URL not set'; data=json.dumps({'content': '🔄 **更新測試用** - GitHub Actions push 觸發測試通過 ✅'}).encode(); req=urllib.request.Request(webhook, data=data, headers={'Content-Type': 'application/json'}); urllib.request.urlopen(req); print('Test message sent to Discord')"
