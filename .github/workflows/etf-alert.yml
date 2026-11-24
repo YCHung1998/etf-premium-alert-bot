@@ -75,7 +75,7 @@ jobs:
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
-          python3 << 'EOF'
+          python3 - << 'EOF'
 import os, json, urllib.request
 webhook = os.getenv('DISCORD_WEBHOOK_URL')
 data = json.dumps({'content': '🔄 **更新測試用** - GitHub Actions push 觸發測試通過 ✅'}).encode()
