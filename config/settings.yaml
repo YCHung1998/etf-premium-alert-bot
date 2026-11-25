@@ -2,8 +2,8 @@ timezone: Asia/Taipei
 source_url: https://mis.twse.com.tw/stock/data/all_etf.txt
 referer: https://mis.twse.com.tw/stock/etf_nav.jsp
 request_timeout_seconds: 30
-premium_threshold: 3.0
-discount_threshold: -3.0
+premium_threshold: 2.0
+discount_threshold: -2.0
 realert_step: 0.5
 max_data_age_minutes: 10
 consistency_tolerance: 0.05
