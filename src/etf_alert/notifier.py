@@ -59,6 +59,50 @@ def build_message(record, direction, threshold, is_test=False):
     return {"embeds": [embed]}
 
 
+def build_heartbeat_message(date, market_open, market_close, total_checked, valid_count, threshold_pct):
+    """Build Discord embed for daily heartbeat (no signals today)."""
+    embed = {
+        "title": "📊 ETF Premium Alert｜每日狀態報告",
+        "url": "https://mis.twse.com.tw/stock/various-areas/etf-price/indicator-disclosure-etf?lang=zhHant",
+        "color": 0x3498DB,  # Blue for info
+        "description": f"**{date}** 盤中監控結束，今日無溢價/折價觸發訊號",
+        "fields": [
+            {
+                "name": "📅 日期",
+                "value": date,
+                "inline": True
+            },
+            {
+                "name": "⏰ 交易時段",
+                "value": f"{market_open} - {market_close} (台北)",
+                "inline": True
+            },
+            {
+                "name": "📊 檢查統計",
+                "value": f"總計 {total_checked} 檔 | 有效 {valid_count} 檔",
+                "inline": True
+            },
+            {
+                "name": "🎯 觸發門檻",
+                "value": f"溢價 ≥ +{threshold_pct:.1f}% | 折價 ≤ -{threshold_pct:.1f}%",
+                "inline": True
+            },
+            {
+                "name": "📈 結果",
+                "value": "✅ 系統正常運作\n📭 今日無符合門檻之 ETF",
+                "inline": False
+            }
+        ],
+        "footer": {
+            "text": "TWSE MIS • ETF Premium Alert Bot • Daily Heartbeat",
+            "icon_url": "https://www.twse.com.tw/favicon.ico"
+        },
+        "timestamp": datetime.now(ZoneInfo("Asia/Taipei")).isoformat()
+    }
+    
+    return {"embeds": [embed]}
+
+
 def build_simple_message(record, direction, threshold, is_test=False):
     """Build simple text fallback (for webhook compatibility)."""
     is_premium = direction == "premium"
