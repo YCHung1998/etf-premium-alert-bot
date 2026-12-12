@@ -56,8 +56,8 @@ case "${1:-}" in
     rm -rf "$REPO.new" && mkdir -p "$REPO.new"
     git -C "$SRC" archive HEAD | tar -x -C "$REPO.new"
     git -C "$SRC" rev-parse --short HEAD > "$REPO.new/DEPLOYED_COMMIT"
-    (cd "$REPO.new" && uv sync --frozen -q)
     rm -rf "$REPO" && mv "$REPO.new" "$REPO"
+    (cd "$REPO" && uv sync --frozen -q)   # after the move: the venv records its path
     write_plist "$@"
     launchctl bootstrap "$DOMAIN" "$PLIST"
     echo "installed $LABEL (every ${INTERVAL}s), code $(cat "$REPO/DEPLOYED_COMMIT") → $REPO"
