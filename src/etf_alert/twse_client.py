@@ -5,6 +5,47 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+
+def _rt(group, key):
+    # TWSE mixes "rtCode"/"rtcode" and "rtMessage"/"rtmessage" across issuer groups.
+    return group.get(key) if key in group else group.get(key.lower())
+
+
+def normalize_payload(payload):
+    """Return {"msgArray": [...]} for both TWSE formats.
+
+    Old: {"msgArray": [...], "rtCode": "0000"}
+    New: {"a1": [{"msgArray": [...], "rtCode": "0000"}, ...]} — one group per ETF issuer.
+    Every group is read; reading only a1[0] monitors a handful of ETFs.
+    """
+    if not isinstance(payload, dict):
+        raise ValueError("TWSE 回傳格式不符：不是 JSON 物件")
+    if isinstance(payload.get("msgArray"), list):
+        groups = [payload]
+    elif isinstance(payload.get("a1"), list):
+        groups = [g for g in payload["a1"] if isinstance(g, dict)]
+    else:
+        raise ValueError(f"TWSE 回傳格式不符：缺少 msgArray。Keys: {list(payload.keys())}")
+
+    rows = []
+    for group in groups:
+        rt_code = _rt(group, "rtCode")
+        if rt_code not in (None, "0000"):
+            raise ValueError(f"TWSE 回傳錯誤狀態：{rt_code} {_rt(group, 'rtMessage') or ''}")
+        msg = group.get("msgArray")
+        if isinstance(msg, list):
+            rows.extend(msg)
+    if not rows:
+        raise ValueError("TWSE 回傳 msgArray 為空")
+    return {"msgArray": rows}
+
+
+def load_payload_file(path):
+    """Read a saved all_etf.txt snapshot (used for mock / offline runs)."""
+    with open(path, "r", encoding="utf-8") as f:
+        return normalize_payload(json.load(f))
+
+
 def fetch_all_etfs(url: str, referer: str, timeout: int = 15, retries: int = 3):
     headers = {
         "User-Agent": "Mozilla/5.0 ETF-Premium-Alert-Bot/1.0",
@@ -17,47 +58,13 @@ def fetch_all_etfs(url: str, referer: str, timeout: int = 15, retries: int = 3):
         try:
             response = requests.get(url, headers=headers, timeout=timeout)
             response.raise_for_status()
-            
-            # Log response for debugging
-            logger.debug("TWSE response status: %s, content-type: %s", response.status_code, response.headers.get('Content-Type'))
-            logger.debug("TWSE response preview: %s", response.text[:500])
-            
+            logger.debug("TWSE response status: %s, content-type: %s",
+                         response.status_code, response.headers.get("Content-Type"))
             try:
                 payload = response.json()
             except json.JSONDecodeError as exc:
                 raise ValueError(f"TWSE 回傳不是有效 JSON：{response.text[:200]}") from exc
-            
-            # Handle new TWSE format: {"a1": [{"msgArray": [...], "rtCode": "...", ...}]}
-            msg_array = None
-            if isinstance(payload, dict):
-                # Old format: {"msgArray": [...], "rtCode": "..."}
-                if isinstance(payload.get("msgArray"), list):
-                    msg_array = payload["msgArray"]
-                # New format: {"a1": [{"msgArray": [...], "rtCode": "...", ...}]}
-                elif isinstance(payload.get("a1"), list) and payload["a1"]:
-                    first = payload["a1"][0]
-                    if isinstance(first.get("msgArray"), list):
-                        msg_array = first["msgArray"]
-            
-            if msg_array is None:
-                logger.error("TWSE unexpected payload keys: %s", list(payload.keys()) if isinstance(payload, dict) else 'non-dict')
-                raise ValueError(f"TWSE 回傳格式不符：缺少 msgArray。Keys: {list(payload.keys()) if isinstance(payload, dict) else 'non-dict'}")
-            
-            # Validate rtCode from either format
-            rt_code = None
-            if isinstance(payload, dict):
-                if payload.get("rtCode") not in (None, "0000"):
-                    rt_code = payload.get("rtCode")
-                elif isinstance(payload.get("a1"), list) and payload["a1"]:
-                    rt_code = payload["a1"][0].get("rtCode")
-            
-            if rt_code and rt_code != "0000":
-                rt_msg = payload.get("rtMessage") or (payload["a1"][0].get("rtMessage") if payload.get("a1") else "")
-                raise ValueError(f"TWSE 回傳錯誤狀態：{rt_code} {rt_msg}")
-            
-            # Return normalized payload with msgArray at root for parser compatibility
-            return {"msgArray": msg_array}
-            
+            return normalize_payload(payload)
         except (requests.RequestException, ValueError) as exc:
             last_error = exc
             logger.warning("TWSE fetch attempt %d failed: %s", attempt + 1, exc)

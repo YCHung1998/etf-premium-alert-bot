@@ -1,0 +1,46 @@
+name: CI
+
+# Timing is owned by the local Mac (launchd, see scripts/launchd/). GitHub's cron
+# was delayed/dropped to ~1 run a day, so this workflow only tests; it never posts to Discord.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Install (locked)
+        run: uv sync --frozen
+
+      - name: Unit + pipeline tests
+        run: uv run --frozen pytest -q
+
+      - name: Offline end-to-end dry run (mock clock + saved TWSE snapshot)
+        run: >-
+          uv run --frozen python -m etf_alert --dry-run -v
+          --config tests/fixtures/settings.allday.yaml
+          --now 2026-12-11T17:10:00+08:00
+          --source-file tests/fixtures/twse_live_20261211.json
+          --state-dir "$RUNNER_TEMP/etf-state"
+
+      - name: Full cycle demo (fake webhook, threshold ±1%) → run summary
+        run: uv run --frozen python scripts/e2e_demo.py --summary "$GITHUB_STEP_SUMMARY"

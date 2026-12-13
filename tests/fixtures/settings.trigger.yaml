@@ -1,0 +1,15 @@
+# Demo/CI settings: lower threshold (±1%) so the 2026-12-11 snapshot triggers alerts
+# (27 ETFs at 17:10). Production stays at ±2% in config/settings.yaml.
+timezone: Asia/Taipei
+source_url: https://mis.twse.com.tw/stock/data/all_etf.txt
+referer: https://mis.twse.com.tw/stock/etf_nav.jsp
+request_timeout_seconds: 30
+premium_threshold: 1.0
+discount_threshold: -1.0
+realert_step: 0.5
+max_data_age_minutes: 10
+consistency_tolerance: 0.05
+market_open: "00:00"
+market_close: "23:59"
+dry_run: false
+state_file: data/alert_state.json

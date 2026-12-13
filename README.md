@@ -5,11 +5,11 @@
 ## v1.0 預設規格
 
 - 掃描：全市場 ETF (`mode: all`)
-- 排程：GitHub Actions 每 5 分鐘（UTC cron）
+- 排程：本機 Mac launchd 每 5 分鐘（GitHub cron 實測一天只跑約 1 次，已停用）
 - 交易時段：台北時間週一至週五 08:50–13:35；以資料日期/時間再驗證，非交易日或舊資料不告警
-- 觸發：折溢價 >= +5%；折價 <= -5%
-- 再通知：同 ETF、同方向，較上次成功通知再擴大 1.00 個百分點
-- 狀態：`data/alert_state.json`，提交回 GitHub
+- 觸發：溢價 >= +2%；折價 <= -2%（`config/settings.yaml`）
+- 再通知：同 ETF、同方向，較上次成功通知再擴大 0.5 個百分點
+- 狀態：`~/Library/Application Support/etf-alert-bot/`（本機，不進 git）
 - 通知：Discord Incoming Webhook
 
 > GitHub Actions 排程可能延遲，不是即時報價服務。此工具只做監控，不會下單。TWSE MIS 預估折溢價可能受海外市場時差、成分股報價與匯率影響。
@@ -21,37 +21,52 @@ config/settings.yaml
 config/watchlist.yaml
 src/etf_alert/{config,twse_client,parser,event_engine,state_manager,notifier,market_hours,main}.py
 tests/
-data/alert_state.json
-.github/workflows/etf-monitor.yml
+scripts/run_scheduled.sh        # launchd 入口：Keychain 取 webhook → uv run
+scripts/launchd/install.sh      # 安裝/移除/查看 5 分鐘排程
+.github/workflows/ci.yml        # 只跑測試，不發 Discord
 ```
 
-## 安裝與本機執行
+## 安裝與本機執行（uv）
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-pip install -e .
-cp .env.example .env
-# 將 Discord Webhook URL 設為環境變數，不要提交真實 URL
-export DISCORD_WEBHOOK_URL="https://discord.com/api/webhooks/..."
-python -m etf_alert --dry-run
-python -m etf_alert
-pytest -q
+uv sync --frozen
+uv run pytest -q                                   # 單元 + 端到端測試
+uv run python -m etf_alert --dry-run               # 真實時鐘、真實 TWSE，不發送
 ```
 
-## GitHub 部署
+### 模擬時間（盤後/假日也能測）
 
-1. 建立 GitHub repository，將此專案內容推上預設分支（建議 `main`）。
-2. Repository → Settings → Secrets and variables → Actions → Secrets，新增：
-   - `DISCORD_WEBHOOK_URL`：Discord Channel 的 Incoming Webhook URL
-3. 確認 Actions 已啟用。
-4. 手動執行 `ETF Premium Monitor` workflow（`workflow_dispatch`）做 dry-run 或測試通知。
-5. workflow 會在台灣時間週一至週五的監控時段內，每 5 分鐘啟動；程式另做交易時段與資料日期檢查。
+```bash
+uv run python -m etf_alert --dry-run \
+  --config tests/fixtures/settings.allday.yaml \
+  --now 2026-12-11T17:10:00+08:00 \
+  --source-file tests/fixtures/twse_live_20261211.json \
+  --state-dir /tmp/etf-state
+```
 
-### GitHub Actions 權限
+- `--now`：假裝現在是某個時間（ISO 8601）
+- `--source-file`：讀本地 TWSE 快照，不連網；拿掉就抓即時資料
+- `--state-dir`：狀態檔資料夾，測試時指到暫存目錄
 
-Workflow 使用 `contents: write`，用於將 `data/alert_state.json` 寫回 repository。若組織政策禁止 workflow 寫入，需在 Repository Settings → Actions → General → Workflow permissions 開啟 Read and write permissions。
+## 本機排程（launchd）
+
+```bash
+# 1. webhook 存進 Keychain（不進 git、不進 .env）
+security add-generic-password -a etf-alert-bot -s discord-webhook -w
+# 2. 安裝每 5 分鐘排程（先 --dry-run 觀察一天，再拿掉）
+scripts/launchd/install.sh install --dry-run
+scripts/launchd/install.sh status       # 狀態 + log 最後 5 行
+scripts/launchd/install.sh uninstall
+```
+
+- `install` 會把目前 commit 的程式複製到 `~/Library/Application Support/etf-alert-bot/app` 再跑（launchd 讀不到 `~/Documents`）；改了程式要重跑 `install` 才會生效
+- log：`~/Library/Logs/local.etf-alert-bot.log`
+- Mac 要醒著（闔蓋請搭配 Amphetamine）；睡眠中錯過的輪次，醒來後只補跑一次
+- 程式自己判斷交易時段，時段外的輪次只記一行 skip
+
+## CI
+
+`.github/workflows/ci.yml`：push main / PR / 手動觸發時跑 `uv sync --frozen`、`pytest`、離線端到端 dry-run。CI 不碰 Discord webhook。
 
 ## 設定
 
@@ -63,6 +78,7 @@ Workflow 使用 `contents: write`，用於將 `data/alert_state.json` 寫回 rep
 - `max_data_age_minutes`: 資料最大允許年齡
 - `market_open` / `market_close`: 台北時間掃描時段
 - `dry_run`: 預設是否只列印、不送通知
+- 每日狀態報告（今日無訊號）：收盤前 10 分鐘內的那一輪才發，且當天沒發過任何警示
 
 `config/watchlist.yaml`：
 
@@ -78,13 +94,13 @@ symbols:
 
 每個 ETF 分開保存 `premium` 與 `discount` 狀態：
 
-- 第一次達到 +5.00%：通知；下次門檻為「上次成功通知值 + 1.00%」。
-- 第一次達到 -5.00%：通知；下次門檻為「上次成功通知值 - 1.00%」。
-- 盤中回到 ±5% 以內，不會清除當日通知紀錄。
+- 第一次達到 +2.00%：通知；下次門檻為「上次成功通知值 + 0.5%」。
+- 第一次達到 -2.00%：通知；下次門檻為「上次成功通知值 - 0.5%」。
+- 盤中回到 ±2% 以內，不會清除當日通知紀錄。
 - 每個台北日首次執行時重置當日狀態。
 - 若一次跳過多個門檻，只發一則，內容採當下最新值。
 
-TWSE 抓取與 Discord 發送各最多重試 3 次（指數退避）。通知成功後立即更新並保存 `last_notified`，不是等所有 ETF 處理完才保存。若 Discord 發送失敗，該事件不會被標記為已通知，下一輪可重試。若 Discord 已收件但 workflow 在 GitHub commit 前中斷，仍存在極小重複通知風險；Webhook 與 Git commit 並非同一個交易，v1.0 無法提供 exactly-once 保證。
+TWSE 抓取與 Discord 發送各最多重試 3 次（指數退避）。通知成功後立即更新並保存 `last_notified`，不是等所有 ETF 處理完才保存。若 Discord 發送失敗，該事件不會被標記為已通知，下一輪可重試。狀態存在本機檔案，每發一則就落盤；若 Discord 已收件但程式在寫檔前被中斷，仍有極小重複通知風險（無 exactly-once 保證）。
 
 ## 資料品質
 
@@ -96,5 +112,6 @@ TWSE 抓取與 Discord 發送各最多重試 3 次（指數退避）。通知成
 ## 重要限制
 
 - 目前以週一至週五與即時資料日期判斷，不內建台灣交易所休市日曆。休市日即使 workflow 啟動，也會因資料日期/時間過期而不通知。
-- GitHub Actions 的 5 分鐘排程可能延遲或漏跑；不適合秒級監控。
+- 本機排程依賴 Mac 醒著；不適合秒級監控。
+- TWSE `all_etf.txt` 新格式把 ETF 依投信分成多組（`a1` 陣列，2026-12-11 為 25 組 366 檔），程式會全部讀取。
 - 第一次部署建議先用 `--dry-run` 跑 1–2 個交易日，檢查資料欄位與時間戳，再啟用正式通知。
