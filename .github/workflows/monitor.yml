@@ -1,0 +1,121 @@
+name: Monitor
+
+# The bot itself. Identical steps on every runner; the runner is chosen ONLY by the
+# repo variable MONITOR_RUNNER (Settings → Secrets and variables → Actions → Variables):
+#   unset / ubuntu-latest → GitHub cloud      etf-mac → the self-hosted Mac runner
+#
+# Timing: an external cron service calls workflow_dispatch every 5 min (GitHub's own
+# cron was delayed/dropped to ~1 run a day; it stays below only as a backup and runs
+# only when the repo variable MONITOR_SCHEDULE_BACKUP is "on").
+# The bot skips by itself outside Mon–Fri 08:50–13:35 Taipei.
+#
+# State (alert_state.json / heartbeat_state.json) round-trips through the Actions
+# cache, so switching runners never resends an alert. Runs are serialized.
+#
+# Never add pull_request / push triggers here: fork PRs must not reach the Mac runner
+# or the webhook secret (guarded by tests/test_workflows.py).
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "monitor = 正式；dry-run = 不發送不存狀態；scenarios = 跑 pytest + 10 情境（不發送）"
+        type: choice
+        options: [monitor, dry-run, scenarios]
+        default: monitor
+  schedule:
+    - cron: "*/5 0-5 * * 1-5"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: etf-monitor
+  cancel-in-progress: false
+
+env:
+  MODE: ${{ inputs.mode || 'monitor' }}
+  STATE_DIR: .etf-state
+
+jobs:
+  monitor:
+    runs-on: ${{ vars.MONITOR_RUNNER || 'ubuntu-latest' }}
+    if: github.event_name != 'schedule' || vars.MONITOR_SCHEDULE_BACKUP == 'on'
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Runner
+        run: |
+          {
+            echo "### Runner"
+            echo "| runner | os/arch | mode | trigger |"
+            echo "|---|---|---|---|"
+            echo "| ${RUNNER_NAME} | ${RUNNER_OS}/${RUNNER_ARCH} | ${MODE} | ${GITHUB_EVENT_NAME} |"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install (locked)
+        run: uv sync --frozen
+
+      # Self-hosted workspaces persist between runs: start from the cache only.
+      - name: Clear local state
+        if: env.MODE == 'monitor'
+        run: rm -rf "$STATE_DIR"
+
+      - name: Restore state
+        if: env.MODE == 'monitor'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.STATE_DIR }}
+          key: etf-state-${{ github.run_id }}
+          restore-keys: etf-state-
+
+      - name: Run bot
+        id: bot
+        if: env.MODE != 'scenarios'
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          digest() { [ -d "$STATE_DIR" ] && find "$STATE_DIR" -type f -exec cat {} + | shasum | cut -c1-16 || echo none; }
+          before=$(digest)
+          args=(--state-dir "$STATE_DIR" --summary-md "$GITHUB_STEP_SUMMARY" -v)
+          if [ "$MODE" = "dry-run" ]; then args+=(--dry-run); fi
+          set +e
+          uv run --frozen python -m etf_alert "${args[@]}"
+          rc=$?
+          set -e
+          if [ "$(digest)" != "$before" ]; then echo "state_changed=true" >> "$GITHUB_OUTPUT"; fi
+          exit $rc
+
+      # Saved even when the bot failed mid-run, so alerts already sent are remembered.
+      - name: Save state
+        if: always() && env.MODE == 'monitor' && steps.bot.outputs.state_changed == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.STATE_DIR }}
+          key: etf-state-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Scenarios (same checks on any runner, nothing is sent)
+        if: env.MODE == 'scenarios'
+        run: |
+          uv run --frozen pytest -q
+          set +e
+          uv run --frozen python scripts/scenarios.py --html scenarios.html > scenarios.txt
+          rc=$?
+          set -e
+          cat scenarios.txt
+          { echo "### 情境測試"; echo '```'; cat scenarios.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+
+      - name: Upload scenario report
+        if: env.MODE == 'scenarios'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scenarios-${{ runner.os }}
+          path: scenarios.html
