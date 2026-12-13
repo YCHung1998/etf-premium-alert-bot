@@ -43,3 +43,8 @@ def test_ci_runs_pytest_on_pull_requests():
             assert "uv sync --frozen" in runs
             found = True
     assert found, "no workflow runs pytest on pull_request"
+
+
+def test_ci_runs_full_cycle_demo():
+    runs = " ".join(s.get("run", "") for _, data, _, _ in _workflows() for s in _steps(data))
+    assert "scripts/e2e_demo.py" in runs and "GITHUB_STEP_SUMMARY" in runs

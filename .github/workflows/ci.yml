@@ -41,3 +41,6 @@ jobs:
           --now 2026-12-11T17:10:00+08:00
           --source-file tests/fixtures/twse_live_20261211.json
           --state-dir "$RUNNER_TEMP/etf-state"
+
+      - name: Full cycle demo (fake webhook, threshold ±1%) → run summary
+        run: uv run --frozen python scripts/e2e_demo.py --summary "$GITHUB_STEP_SUMMARY"

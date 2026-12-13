@@ -77,7 +77,7 @@ def run(dry_run=False, settings_path="config/settings.yaml", watchlist_path="con
     now = now or taipei_now(settings.timezone)
     state_path, heartbeat_path = resolve_paths(settings, state_dir)
     summary = {"now": now.isoformat(), "total": 0, "valid": 0, "matched": 0, "sent": 0,
-               "heartbeat": False, "skipped_reason": None}
+               "heartbeat": False, "skipped_reason": None, "alerts": []}
     logging.info("Monitor start at %s (dry_run=%s)", now.isoformat(), dry_run)
 
     if not in_monitor_window(now, settings.market_open, settings.market_close):
@@ -122,6 +122,8 @@ def run(dry_run=False, settings_path="config/settings.yaml", watchlist_path="con
         if not ok:
             continue
         summary["matched"] += 1
+        summary["alerts"].append({"code": record["code"], "name": record["name"],
+                                  "direction": direction, "rate": rate, "threshold": threshold})
 
         message = build_message(record, direction, threshold, is_test=dry_run)
         if dry_run:
