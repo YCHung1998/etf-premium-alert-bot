@@ -1,4 +1,9 @@
-"""Guards for .github/workflows: CI must install reproducibly and never post to Discord."""
+"""Guards for .github/workflows.
+
+ci.yml      — tests only: GitHub-hosted, never posts to Discord (fork PRs run it).
+monitor.yml — the bot: same steps on any runner; the runner is chosen only by the
+              repo variable MONITOR_RUNNER (unset → ubuntu-latest, `etf-mac` → the Mac).
+"""
 from pathlib import Path
 
 import yaml
@@ -6,11 +11,17 @@ import yaml
 WF_DIR = Path(__file__).parent.parent / ".github" / "workflows"
 
 
+def _load(name):
+    path = WF_DIR / name
+    text = path.read_text(encoding="utf-8")
+    data = yaml.safe_load(text)
+    return data, text, data.get("on", data.get(True))  # YAML 1.1 parses bare `on` as True
+
+
 def _workflows():
     for path in sorted(WF_DIR.glob("*.yml")):
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        triggers = data.get("on", data.get(True))  # YAML 1.1 parses bare `on` as True
-        yield path.name, data, path.read_text(encoding="utf-8"), triggers
+        data, text, triggers = _load(path.name)
+        yield path.name, data, text, triggers
 
 
 def _steps(data):
@@ -18,33 +29,71 @@ def _steps(data):
         yield from job.get("steps", [])
 
 
-def test_no_github_schedule_local_launchd_owns_timing():
-    for name, _, _, triggers in _workflows():
-        assert "schedule" not in (triggers or {}), f"{name} still has a cron schedule"
-
-
-def test_ci_never_touches_discord_webhook():
-    for name, _, text, _ in _workflows():
-        assert "DISCORD_WEBHOOK_URL" not in text, f"{name} can post to Discord"
-
+# --- every workflow ---------------------------------------------------------
 
 def test_installs_use_locked_uv_not_pip():
     for name, data, _, _ in _workflows():
         for step in _steps(data):
-            run = step.get("run", "")
-            assert "pip install" not in run, f"{name}: {step.get('name')} uses pip"
+            assert "pip install" not in step.get("run", ""), f"{name}: {step.get('name')} uses pip"
 
+
+def test_only_monitor_can_post_to_discord():
+    for name, _, text, _ in _workflows():
+        if name != "monitor.yml":
+            assert "DISCORD_WEBHOOK_URL" not in text, f"{name} can post to Discord"
+
+
+# --- ci.yml -----------------------------------------------------------------
 
 def test_ci_runs_pytest_on_pull_requests():
-    found = False
-    for name, data, _, triggers in _workflows():
-        runs = " ".join(s.get("run", "") for s in _steps(data))
-        if "pytest" in runs and "pull_request" in (triggers or {}):
-            assert "uv sync --frozen" in runs
-            found = True
-    assert found, "no workflow runs pytest on pull_request"
+    data, _, triggers = _load("ci.yml")
+    runs = " ".join(s.get("run", "") for s in _steps(data))
+    assert "pull_request" in triggers and "pytest" in runs and "uv sync --frozen" in runs
+
+
+def test_ci_never_runs_on_self_hosted():
+    # Fork PRs run ci.yml; it must never be able to land on the Mac runner.
+    data, _, triggers = _load("ci.yml")
+    assert "schedule" not in triggers
+    for job in data["jobs"].values():
+        assert job["runs-on"] == "ubuntu-latest"
 
 
 def test_ci_runs_full_cycle_demo():
-    runs = " ".join(s.get("run", "") for _, data, _, _ in _workflows() for s in _steps(data))
+    data, _, _ = _load("ci.yml")
+    runs = " ".join(s.get("run", "") for s in _steps(data))
     assert "scripts/e2e_demo.py" in runs and "GITHUB_STEP_SUMMARY" in runs
+
+
+# --- monitor.yml --------------------------------------------------------------
+
+def test_monitor_cannot_be_triggered_by_prs_or_pushes():
+    _, _, triggers = _load("monitor.yml")
+    assert set(triggers) <= {"workflow_dispatch", "schedule"}, set(triggers)
+    assert "workflow_dispatch" in triggers
+
+
+def test_monitor_runner_switch_is_one_variable():
+    data, _, _ = _load("monitor.yml")
+    for job in data["jobs"].values():
+        assert job["runs-on"] == "${{ vars.MONITOR_RUNNER || 'ubuntu-latest' }}"
+
+
+def test_monitor_runs_one_at_a_time():
+    data, _, _ = _load("monitor.yml")
+    assert data["concurrency"]["cancel-in-progress"] is False
+    assert data["permissions"] == {"contents": "read"}
+
+
+def test_monitor_state_round_trips_through_actions_cache():
+    data, _, _ = _load("monitor.yml")
+    steps = list(_steps(data))
+    uses = [s.get("uses", "") for s in steps]
+    restore = next(s for s in steps if s.get("uses", "").startswith("actions/cache/restore@"))
+    save = next(s for s in steps if s.get("uses", "").startswith("actions/cache/save@"))
+    assert uses.index(restore["uses"]) < uses.index(save["uses"])
+    assert restore["with"]["path"] == save["with"]["path"]
+    state_path = restore["with"]["path"]
+    runs = " ".join(s.get("run", "") for s in steps)
+    assert "--state-dir" in runs and "STATE_DIR" in runs
+    assert "STATE_DIR" in state_path or "etf-state" in state_path

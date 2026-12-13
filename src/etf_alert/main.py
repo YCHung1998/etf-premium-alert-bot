@@ -162,6 +162,23 @@ def run(dry_run=False, settings_path="config/settings.yaml", watchlist_path="con
     return summary
 
 
+def summary_markdown(summary, dry_run):
+    """Markdown block for $GITHUB_STEP_SUMMARY (one per run)."""
+    mode = "dry-run" if dry_run else "正式"
+    lines = [f"### ETF 監控 {summary['now'][:16].replace('T', ' ')}（{mode}）", ""]
+    if summary["skipped_reason"] == "outside_window":
+        return "\n".join(lines + ["時段外（週一至週五 08:50–13:35 台北），本輪跳過。", ""])
+    lines += ["| 掃描 | 有效 | 符合 | 發送 | 日報 |", "|---|---|---|---|---|",
+              f"| {summary['total']} | {summary['valid']} | {summary['matched']} | {summary['sent']} "
+              f"| {'✅' if summary['heartbeat'] else '—'} |", ""]
+    if summary["alerts"]:
+        lines += ["| 代碼 | 名稱 | 折溢價 | 門檻 |", "|---|---|---|---|"]
+        lines += [f"| {a['code']} | {a['name'][:20]} | {a['rate']:+.2f}% | {a['threshold']:+.2f}% |"
+                  for a in summary["alerts"]]
+        lines.append("")
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser(description="TWSE ETF premium/discount alert bot")
     parser.add_argument("--dry-run", action="store_true", help="不送 Discord、不寫狀態，只列出符合事件")
@@ -173,6 +190,8 @@ def main():
                         help="模擬時間（ISO 8601，例 2026-12-11T10:00:00+08:00），測試用")
     parser.add_argument("--source-file", default=None,
                         help="改讀本地 all_etf.txt 快照而不連 TWSE，測試用")
+    parser.add_argument("--summary-md", default=None,
+                        help="把本輪結果以 Markdown 附加到此檔（GitHub Actions: $GITHUB_STEP_SUMMARY）")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
     logging.basicConfig(
@@ -181,8 +200,12 @@ def main():
     )
     try:
         now = parse_now(args.now, load_settings(args.config).timezone) if args.now else None
-        run(dry_run=args.dry_run, settings_path=args.config, watchlist_path=args.watchlist,
-            now=now, source_file=args.source_file, state_dir=args.state_dir)
+        settings_dry = load_settings(args.config).dry_run
+        summary = run(dry_run=args.dry_run, settings_path=args.config, watchlist_path=args.watchlist,
+                      now=now, source_file=args.source_file, state_dir=args.state_dir)
+        if args.summary_md:
+            with open(args.summary_md, "a", encoding="utf-8") as f:
+                f.write(summary_markdown(summary, args.dry_run or settings_dry) + "\n")
         return 0
     except Exception:
         logging.exception("Monitor failed")

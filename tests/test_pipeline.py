@@ -103,3 +103,27 @@ def test_cli_mock_clock_on_live_fixture(tmp_path, monkeypatch, caplog):
     caplog.set_level("INFO")
     assert main() == 0
     assert "total=366" in caplog.text
+
+
+def test_cli_summary_md_for_github_step_summary(tmp_path, monkeypatch):
+    out = tmp_path / "summary.md"
+    monkeypatch.setattr("sys.argv", [
+        "etf_alert", "--dry-run", "--config", ALLDAY,
+        "--now", "2026-12-11T17:10:00+08:00",
+        "--source-file", str(FIX / "twse_live_20261211.json"),
+        "--state-dir", str(tmp_path / "state"), "--summary-md", str(out),
+    ])
+    assert main() == 0
+    text = out.read_text(encoding="utf-8")
+    assert "| 366 | 192 | 4 | 0 |" in text      # total valid matched sent
+    assert "00715L" in text and "dry-run" in text
+
+
+def test_cli_summary_md_when_outside_window(tmp_path, monkeypatch):
+    out = tmp_path / "summary.md"
+    monkeypatch.setattr("sys.argv", [
+        "etf_alert", "--now", "2026-12-12T10:00:00+08:00",
+        "--state-dir", str(tmp_path / "state"), "--summary-md", str(out),
+    ])
+    assert main() == 0
+    assert "時段外" in out.read_text(encoding="utf-8")

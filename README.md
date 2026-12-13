@@ -64,6 +64,23 @@ scripts/launchd/install.sh uninstall
 - Mac 要醒著（闔蓋請搭配 Amphetamine）；睡眠中錯過的輪次，醒來後只補跑一次
 - 程式自己判斷交易時段，時段外的輪次只記一行 skip
 
+## GitHub workflow（雲端或 Mac，同一份）
+
+`.github/workflows/monitor.yml` 就是 bot 本體，步驟在任何 runner 上都一樣；**只用一個 repo 變數切換 runner**：
+
+| `MONITOR_RUNNER`（Settings → Secrets and variables → Actions → Variables） | 跑在哪 |
+|---|---|
+| 不設，或 `ubuntu-latest` | GitHub 雲端 |
+| `etf-mac` | 你的 Mac（self-hosted runner，標籤 `etf-mac`） |
+
+- 觸發：外部 cron 服務每 5 分鐘呼叫 `workflow_dispatch`；GitHub 內建 cron 只當備援，要把變數 `MONITOR_SCHEDULE_BACKUP` 設成 `on` 才會跑
+- 狀態：存在 Actions cache，換 runner 也不會重發；同一時間只跑一輪
+- 手動執行（Actions → Monitor → Run workflow）的 `mode`：
+  - `monitor`：正式
+  - `dry-run`：不發送、不存狀態
+  - `scenarios`：pytest + 10 情境，報告在 run summary 與 artifact
+- 安全：monitor.yml 只能手動或排程觸發（PR/push 觸發不了，由測試守著）；ci.yml 固定在 GitHub 雲端跑
+
 ## CI
 
 `.github/workflows/ci.yml`：push main / PR / 手動觸發時跑 `uv sync --frozen`、`pytest`、離線端到端 dry-run。CI 不碰 Discord webhook。
