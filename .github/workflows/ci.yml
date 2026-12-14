@@ -44,3 +44,7 @@ jobs:
 
       - name: Full cycle demo (fake webhook, threshold ±1%) → run summary
         run: uv run --frozen python scripts/e2e_demo.py --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Discord ack Worker tests (no network, no deps)
+        working-directory: worker
+        run: node --version && node --test
