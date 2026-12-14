@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "etf-ack",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-14",
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+  // 13:40 Asia/Taipei = 05:40 UTC, Mon–Fri (code re-checks the weekday in Taipei time)
+  "triggers": { "crons": ["40 5 * * MON-FRI"] },
+  // Everything account-specific is a secret (public repo): see deploy.sh.
+  "vars": { "TICKTICK_TASK_TITLE": "ETF 監控正常執行" }
+}

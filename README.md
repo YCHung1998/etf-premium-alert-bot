@@ -132,3 +132,17 @@ TWSE 抓取與 Discord 發送各最多重試 3 次（指數退避）。通知成
 - 本機排程依賴 Mac 醒著；不適合秒級監控。
 - TWSE `all_etf.txt` 新格式把 ETF 依投信分成多組（`a1` 陣列，2026-12-11 為 25 組 366 檔），程式會全部讀取。
 - 第一次部署建議先用 `--dry-run` 跑 1–2 個交易日，檢查資料欄位與時間戳，再啟用正式通知。
+
+## 每日驗收按鈕（Discord → TickTick）
+
+`worker/` 是一個 Cloudflare Worker（etf-ack）：
+
+- 平日 13:40（台北）讀 #etf-premium 當天訊息，算出警示幾則、有沒有收盤前日報，貼一則「ETF 監控每日驗收」，附兩顆按鈕。
+- **✅ 正確，打勾**：自動勾掉 TickTick「🤖 Agent 任務」裡當天的「ETF 監控正常執行」（只勾當天那一次，不會勾錯天）。
+- **⚠️ 有問題**：只標記，不打勾。
+- 只有設定的 Discord 使用者按了才有效；請求一律驗 Discord Ed25519 簽章。
+
+```bash
+cd worker && node --test                 # 單元測試（不連網）
+worker/deploy.sh <app_id> <public_key> <owner_user_id>   # 部署＋設 secrets＋接 Discord（金鑰從 Keychain 讀）
+```
